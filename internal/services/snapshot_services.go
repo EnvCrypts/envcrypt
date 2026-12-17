@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/vijayvenkatj/envcrypt/database"
@@ -50,32 +51,19 @@ func (s *SnapshotService) ExportSnapshot(ctx context.Context, req config.Snapsho
 		return nil, errors.Internal(err)
 	}
 
-	project, err := s.q.GetProject(ctx, database.GetProjectParams{
-		Name:      req.ProjectName,
-		CreatedBy: req.UserID,
+	project, err := s.q.GetMemberProject(ctx, database.GetMemberProjectParams{
+		Name:   req.ProjectName,
+		UserID: req.UserID,
 	})
 	if err != nil {
-		projectID, errMem := s.q.GetMemberProject(ctx, database.GetMemberProjectParams{
-			Name:   req.ProjectName,
-			UserID: req.UserID,
-		})
-		if errMem != nil {
-			s.audit.Log(ctx, AuditEntry{Action: "snapshot.export", ActorType: config.ActorTypeUser, ActorID: req.UserID.String(), ActorEmail: actor.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("project not found")})
+		if dberrors.IsNoRows(err) {
+			s.audit.Log(ctx, AuditEntry{Action: config.ActionSnapshotExport, ActorType: config.ActorTypeUser, ActorID: req.UserID.String(), ActorEmail: actor.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("project not found")})
 			return nil, errors.NotFound("Project", "Check the project name or your permissions")
 		}
-		project, err = s.q.GetProjectById(ctx, projectID)
-		if err != nil {
-			return nil, errors.Internal(err)
-		}
+		return nil, errors.Internal(err)
 	}
-
-	_, err = s.q.GetUserProjectRole(ctx, database.GetUserProjectRoleParams{
-		ProjectID: project.ID,
-		UserID:    req.UserID,
-		IsRevoked: false,
-	})
-	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: "snapshot.export", ActorType: config.ActorTypeUser, ActorID: req.UserID.String(), ActorEmail: actor.Email, ProjectID: &project.ID, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
+	if project.IsRevoked {
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionSnapshotExport, ActorType: config.ActorTypeUser, ActorID: req.UserID.String(), ActorEmail: actor.Email, ProjectID: &project.ID, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
 		return nil, errors.Forbidden("You don't have permission to export this project", "")
 	}
 
@@ -131,7 +119,7 @@ func (s *SnapshotService) ExportSnapshot(ctx context.Context, req config.Snapsho
 	}
 
 	s.audit.Log(ctx, AuditEntry{
-		Action:     "snapshot.export",
+		Action:     config.ActionSnapshotExport,
 		ActorType:  config.ActorTypeUser,
 		ActorID:    req.UserID.String(),
 		ActorEmail: actor.Email,
@@ -154,8 +142,8 @@ func (s *SnapshotService) ImportSnapshot(ctx context.Context, req config.Snapsho
 		return nil, errors.Internal(err)
 	}
 
-	if len(req.Snapshot.Members) == 0 {
-		return nil, errors.BadRequest("Snapshot must contain at least one wrapped PRK member", "")
+	if !slices.ContainsFunc(req.Snapshot.Members, func(member config.SnapshotMember) bool { return member.UserID == req.UserID }) {
+		return nil, errors.Forbidden("You are not a member of this snapshot", "Ask one of its members to import it")
 	}
 
 	if req.Snapshot.Metadata.PrkVersion < 1 {
@@ -168,7 +156,7 @@ func (s *SnapshotService) ImportSnapshot(ctx context.Context, req config.Snapsho
 	}
 
 	if actualChecksum != req.Checksum {
-		s.audit.Log(ctx, AuditEntry{Action: "snapshot.import", ActorType: config.ActorTypeUser, ActorID: req.UserID.String(), ActorEmail: actor.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("checksum mismatch")})
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionSnapshotImport, ActorType: config.ActorTypeUser, ActorID: req.UserID.String(), ActorEmail: actor.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("checksum mismatch")})
 		return nil, errors.BadRequest("Checksum mismatch", "The snapshot data may be corrupted or tampered with")
 	}
 
@@ -251,7 +239,7 @@ func (s *SnapshotService) ImportSnapshot(ctx context.Context, req config.Snapsho
 	}
 
 	s.audit.Log(ctx, AuditEntry{
-		Action:     "snapshot.import",
+		Action:     config.ActionSnapshotImport,
 		ActorType:  config.ActorTypeUser,
 		ActorID:    req.UserID.String(),
 		ActorEmail: actor.Email,

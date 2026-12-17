@@ -12,6 +12,8 @@ import (
 	"github.com/vijayvenkatj/envcrypt/internal/helpers"
 )
 
+const githubIssuer = "https://token.actions.githubusercontent.com"
+
 type OIDCClaims struct {
 	Subject    string
 	Repository string
@@ -27,17 +29,12 @@ type GithubOIDCVerifier struct {
 	verifier *oidc.IDTokenVerifier
 }
 
-func NewGithubOIDCVerifier(ctx context.Context, audience string) (OIDCVerifier, error) {
-	provider, err := oidc.NewProvider(ctx, "https://token.actions.githubusercontent.com")
-	if err != nil {
-		return nil, fmt.Errorf("failed to init github provider: %w", err)
-	}
+func NewGithubOIDCVerifier(ctx context.Context, audience string) OIDCVerifier {
+	keySet := oidc.NewRemoteKeySet(ctx, githubIssuer+"/.well-known/jwks")
 
-	v := provider.Verifier(&oidc.Config{
+	return &GithubOIDCVerifier{verifier: oidc.NewVerifier(githubIssuer, keySet, &oidc.Config{
 		ClientID: audience,
-	})
-
-	return &GithubOIDCVerifier{verifier: v}, nil
+	})}
 }
 
 func (g *GithubOIDCVerifier) VerifyToken(

@@ -24,10 +24,6 @@ func NewUserService(q *database.Queries, db *sql.DB) *UserService {
 	return &UserService{q: q, db: db}
 }
 
-func (s *UserService) GetAllUsers(ctx context.Context) ([]database.User, error) {
-	return s.q.GetUsers(ctx)
-}
-
 func (s *UserService) Create(ctx context.Context, createBody config.CreateRequestBody) (*config.UserBody, error) {
 
 	passwordHash, err := auth.HashPassword(createBody.Password)
@@ -104,7 +100,7 @@ func (s *UserService) Login(ctx context.Context, email, password string) (*confi
 		Argon2idParam: argonParams,
 	}
 
-	if auth.VerifyPassword(password, &stored) == false {
+	if !auth.VerifyPassword(password, &stored) {
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionLogin, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("invalid password")})
 		return nil, errors.Unauthorized("INVALID_CREDENTIALS", "Invalid email or password", "Check your credentials and try again")
 	}
@@ -156,11 +152,13 @@ func (s *UserService) Logout(ctx context.Context, userId uuid.UUID) error {
 
 	err = txQ.DeleteRefreshTokens(ctx, userId)
 	if err != nil {
+		tx.Rollback()
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionLogout, ActorType: config.ActorTypeUser, ActorID: userId.String(), ActorEmail: user.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
 		return errors.Internal(err)
 	}
 	err = txQ.DeleteUserAccessTokens(ctx, uuid.NullUUID{UUID: userId, Valid: true})
 	if err != nil {
+		tx.Rollback()
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionLogout, ActorType: config.ActorTypeUser, ActorID: userId.String(), ActorEmail: user.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
 		return errors.Internal(err)
 	}
@@ -176,27 +174,42 @@ func (s *UserService) Logout(ctx context.Context, userId uuid.UUID) error {
 func (s *UserService) RecoveryInit(ctx context.Context, email string) (*config.RecoveryInitResponseBody, error) {
 	user, err := s.q.GetUserByEmail(ctx, email)
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: "Recovery Init", ActorType: config.ActorTypeUser, ActorID: "unknown", ActorEmail: email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user not found")})
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionRecoveryInit, ActorType: config.ActorTypeUser, ActorID: "unknown", ActorEmail: email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user not found")})
 		if dberrors.IsNoRows(err) {
 			return nil, errors.NotFound("User", "Check the email address")
 		}
 		return nil, errors.Internal(err)
 	}
 
-	s.audit.Log(ctx, AuditEntry{Action: "Recovery Init", ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: email, Status: config.StatusSuccess})
+	session, err := s.q.CreateUserSession(ctx, database.CreateUserSessionParams{
+		ID:     uuid.New(),
+		UserID: uuid.NullUUID{UUID: user.ID, Valid: true},
+	})
+	if err != nil {
+		return nil, errors.Internal(err)
+	}
+
+	wrappedSession, err := auth.WrapSessionForUser(session.ID, user.UserPublicKey)
+	if err != nil {
+		return nil, errors.InternalMessage("Failed to wrap recovery session", err)
+	}
+
+	s.audit.Log(ctx, AuditEntry{Action: config.ActionRecoveryInit, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: email, Status: config.StatusSuccess})
 	return &config.RecoveryInitResponseBody{
 		RecoveryPrivateKey: user.RecoveryEncryptedPrivateKey,
 		RecoverySalt:       user.RecoveryKdfSalt,
 		RecoveryNonce:      user.RecoveryNonce,
+		WrappedSession:     wrappedSession.Ciphertext,
+		WrapNonce:          wrappedSession.Nonce,
+		EphemeralPublicKey: wrappedSession.EphemeralPub,
 	}, nil
 }
 
 func (s *UserService) RecoveryComplete(ctx context.Context, req config.RecoveryCompleteRequestBody) error {
-	user, err := s.q.GetUserByEmail(ctx, req.Email)
+	user, err := s.q.GetUserByID(ctx, req.UserID)
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: "Recovery Complete", ActorType: config.ActorTypeUser, ActorID: "unknown", ActorEmail: req.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user not found")})
 		if dberrors.IsNoRows(err) {
-			return errors.NotFound("User", "Check the email address")
+			return errors.NotFound("User", "")
 		}
 		return errors.Internal(err)
 	}
@@ -211,8 +224,16 @@ func (s *UserService) RecoveryComplete(ctx context.Context, req config.RecoveryC
 		return errors.InternalMessage("Failed to serialize password parameters", err)
 	}
 
-	_, err = s.q.UpdateUserCredentials(ctx, database.UpdateUserCredentialsParams{
-		Email:                   req.Email,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errors.InternalMessage("Unable to begin recovery transaction", err)
+	}
+	defer tx.Rollback()
+
+	txQ := s.q.WithTx(tx)
+
+	_, err = txQ.UpdateUserCredentials(ctx, database.UpdateUserCredentialsParams{
+		ID:                      user.ID,
 		PasswordHash:            passwordHash.Hash,
 		PasswordSalt:            passwordHash.Salt,
 		ArgonParams:             paramsJson,
@@ -220,12 +241,23 @@ func (s *UserService) RecoveryComplete(ctx context.Context, req config.RecoveryC
 		PrivateKeyNonce:         req.PrivateKeyNonce,
 		PrivateKeySalt:          req.PrivateKeySalt,
 	})
-
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: "Recovery Complete", ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: req.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
+		tx.Rollback()
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionRecoveryComplete, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
 		return errors.Internal(err)
 	}
 
-	s.audit.Log(ctx, AuditEntry{Action: "Recovery Complete", ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: req.Email, Status: config.StatusSuccess})
+	if err = txQ.DeleteRefreshTokens(ctx, user.ID); err != nil {
+		return errors.Internal(err)
+	}
+	if err = txQ.DeleteUserAccessTokens(ctx, uuid.NullUUID{UUID: user.ID, Valid: true}); err != nil {
+		return errors.Internal(err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return errors.InternalMessage("Unable to commit recovery transaction", err)
+	}
+
+	s.audit.Log(ctx, AuditEntry{Action: config.ActionRecoveryComplete, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, Status: config.StatusSuccess})
 	return nil
 }

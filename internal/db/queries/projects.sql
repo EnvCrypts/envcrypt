@@ -1,6 +1,3 @@
--- name: GetUserProjects :many
-SELECT * FROM projects WHERE created_by = $1 ORDER BY created_at desc;
-
 -- name: CreateProject :one
 INSERT INTO projects (
     id,
@@ -36,11 +33,17 @@ WHERE pm.user_id = $1
 ORDER BY p.created_at DESC;
 
 -- name: GetMemberProject :one
-SELECT p.id
+SELECT
+    p.id,
+    p.name,
+    p.prk_version,
+    pm.is_revoked
 FROM projects p
          JOIN project_members pm ON pm.project_id = p.id
 WHERE p.name = $1
-  AND pm.user_id = $2;
+  AND pm.user_id = $2
+ORDER BY pm.is_revoked, (p.created_by = pm.user_id) DESC, pm.added_at
+LIMIT 1;
 
 
 -- name: AddUserToProject :one
@@ -59,7 +62,7 @@ RETURNING *;
 -- name: GetUserProjectRole :one
 SELECT * FROM project_members WHERE project_id = $1 AND user_id = $2 and is_revoked = $3;
 
--- name: SetUserAccess :exec
+-- name: SetUserAccess :execrows
 UPDATE project_members
 SET is_revoked = $3
 WHERE user_id = $1 AND project_id = $2;
@@ -138,7 +141,8 @@ SELECT
     u.user_public_key
 FROM project_wrapped_keys pwk
 JOIN users u ON u.id = pwk.user_id
-WHERE pwk.project_id = $1;
+JOIN project_members pm ON pm.project_id = pwk.project_id AND pm.user_id = pwk.user_id
+WHERE pwk.project_id = $1 AND pm.is_revoked = false;
 
 -- name: GetProjectWrappedDEKs :many
 SELECT id, wrapped_dek, dek_nonce
@@ -156,8 +160,13 @@ WHERE project_id = $1 AND user_id = $2;
 
 -- name: UpdateEnvVersionDEK :exec
 UPDATE env_versions
-SET wrapped_dek = $2, dek_nonce = $3
-WHERE id = $1;
+SET wrapped_dek = $3, dek_nonce = $4
+WHERE id = $1 AND project_id = $2;
+
+-- name: LockPRKVersion :execrows
+UPDATE projects
+SET prk_version = prk_version
+WHERE id = $1 AND $2 IN (0, prk_version);
 
 -- name: IncrementPRKVersion :one
 UPDATE projects

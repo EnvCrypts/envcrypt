@@ -1,6 +1,10 @@
 package reqcontext
 
-import "context"
+import (
+	"context"
+
+	"github.com/google/uuid"
+)
 
 type contextKey string
 
@@ -8,7 +12,17 @@ const (
 	RequestIDKey contextKey = "request_id"
 	IPAddressKey contextKey = "ip_address"
 	UserAgentKey contextKey = "user_agent"
+	UserIDKey    contextKey = "user_id"
 )
+
+func SetUserID(ctx context.Context, userID uuid.UUID) context.Context {
+	return context.WithValue(ctx, UserIDKey, userID)
+}
+
+func GetUserID(ctx context.Context) uuid.UUID {
+	userID, _ := ctx.Value(UserIDKey).(uuid.UUID)
+	return userID
+}
 
 func SetRequestDetails(ctx context.Context, requestID, ip, userAgent string) context.Context {
 	ctx = context.WithValue(ctx, RequestIDKey, requestID)

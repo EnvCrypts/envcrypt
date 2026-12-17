@@ -67,7 +67,7 @@ func (s *ServiceRoleServices) Create(ctx context.Context, requestBody config.Ser
 	})
 	if err != nil {
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionServiceRoleCreate, ActorType: config.ActorTypeUser, ActorID: requestBody.CreatedBy.String(), ActorEmail: creator.Email, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
-		if dberrors.IsUniqueViolation(err) == true {
+		if dberrors.IsUniqueViolation(err) {
 			return nil, errors.Conflict("Service role already exists", "Choose a different name or principal")
 		}
 		return nil, errors.Internal(err)
@@ -167,7 +167,7 @@ func (s *ServiceRoleServices) DelegateAccess(ctx context.Context, requestBody co
 	if projectRole.Role != "admin" {
 		return errors.Forbidden("Only project admins can perform this action", "")
 	}
-	if projectRole.IsRevoked == true {
+	if projectRole.IsRevoked {
 		return errors.Forbidden("Your access to this project has been revoked", "Contact the project admin")
 	}
 
@@ -177,6 +177,18 @@ func (s *ServiceRoleServices) DelegateAccess(ctx context.Context, requestBody co
 			return errors.NotFound("Service role", "")
 		}
 		return errors.Internal(err)
+	}
+
+	if serviceRole.CreatedBy != requestBody.DelegatedBy {
+		return errors.Forbidden("Not authorized to grant access to this service role", "Only the creator can grant it")
+	}
+
+	delegation, err := s.q.GetDelegation(ctx, serviceRole.ID)
+	if err != nil && !dberrors.IsNoRows(err) {
+		return errors.Internal(err)
+	}
+	if err == nil && (delegation.ProjectID != requestBody.ProjectId || delegation.Env != requestBody.EnvName) {
+		return errors.Conflict("Service role is already delegated to another environment", "Create a separate service role for each environment")
 	}
 
 	_, err = s.q.DelegateAccess(ctx, database.DelegateAccessParams{
@@ -190,9 +202,6 @@ func (s *ServiceRoleServices) DelegateAccess(ctx context.Context, requestBody co
 	})
 	if err != nil {
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionServiceRoleDelegate, ActorType: config.ActorTypeUser, ActorID: requestBody.DelegatedBy.String(), ActorEmail: actor.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, TargetID: helpers.Ptr(serviceRole.ID.String()), Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
-		if dberrors.IsUniqueViolation(err) {
-			return errors.Conflict("Service role is already delegated to a project", "")
-		}
 		return errors.Internal(err)
 	}
 
@@ -208,6 +217,9 @@ func (s *ServiceRoleServices) GetPerms(ctx context.Context, requestBody config.S
 			return nil, errors.NotFound("Service role", "")
 		}
 		return nil, errors.Internal(err)
+	}
+	if serviceRole.CreatedBy != requestBody.UserID {
+		return nil, errors.Forbidden("Not authorized to view this service role's permissions", "Only the creator can view them")
 	}
 
 	projectDelegated, err := s.q.GetDelegation(ctx, serviceRole.ID)

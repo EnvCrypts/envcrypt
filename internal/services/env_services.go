@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 
 type EnvServices struct {
 	q     *database.Queries
+	db    *sql.DB
 	audit *AuditService
 }
 
@@ -25,11 +27,10 @@ func NewEnvService(q *database.Queries) *EnvServices {
 
 func (s *EnvServices) GetEnv(ctx context.Context, requestBody config.GetEnvRequest) (*config.GetEnvResponse, error) {
 
-	user, err := s.q.GetUserByEmail(ctx, requestBody.Email)
+	user, err := s.q.GetUserByID(ctx, requestBody.UserId)
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: "unknown", ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user not found")})
 		if dberrors.IsNoRows(err) {
-			return nil, errors.NotFound("User", "Check the email address")
+			return nil, errors.NotFound("User", "")
 		}
 		return nil, errors.Internal(err)
 	}
@@ -40,7 +41,7 @@ func (s *EnvServices) GetEnv(ctx context.Context, requestBody config.GetEnvReque
 		IsRevoked: false,
 	})
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
 		if dberrors.IsNoRows(err) {
 			return nil, errors.Forbidden("You don't have permission to access this environment", "")
 		}
@@ -66,7 +67,7 @@ func (s *EnvServices) GetEnv(ctx context.Context, requestBody config.GetEnvReque
 			EnvName:   requestBody.EnvName,
 		})
 		if err != nil {
-			s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("env not found")})
+			s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("env not found")})
 			if dberrors.IsNoRows(err) {
 				return nil, errors.NotFound("Environment", "Check the environment name")
 			}
@@ -74,7 +75,7 @@ func (s *EnvServices) GetEnv(ctx context.Context, requestBody config.GetEnvReque
 		}
 	}
 
-	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess})
+	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess})
 
 	return &config.GetEnvResponse{
 		CipherText:        env.Ciphertext,
@@ -82,15 +83,15 @@ func (s *EnvServices) GetEnv(ctx context.Context, requestBody config.GetEnvReque
 		WrappedDEK:        env.WrappedDek,
 		DekNonce:          env.DekNonce,
 		EncryptionVersion: env.EncryptionVersion,
+		Version:           env.Version,
 	}, nil
 }
 
 func (s *EnvServices) GetEnvVersions(ctx context.Context, requestBody config.GetEnvVersionsRequest) (*config.GetEnvVersionsResponse, error) {
-	user, err := s.q.GetUserByEmail(ctx, requestBody.Email)
+	user, err := s.q.GetUserByID(ctx, requestBody.UserId)
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: "unknown", ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user not found")})
 		if dberrors.IsNoRows(err) {
-			return nil, errors.NotFound("User", "Check the email address")
+			return nil, errors.NotFound("User", "")
 		}
 		return nil, errors.Internal(err)
 	}
@@ -101,7 +102,7 @@ func (s *EnvServices) GetEnvVersions(ctx context.Context, requestBody config.Get
 		IsRevoked: false,
 	})
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
 		if dberrors.IsNoRows(err) {
 			return nil, errors.Forbidden("You don't have permission to access this environment", "")
 		}
@@ -136,20 +137,20 @@ func (s *EnvServices) GetEnvVersions(ctx context.Context, requestBody config.Get
 		})
 	}
 
-	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess})
+	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess})
 
 	return &config.GetEnvVersionsResponse{EnvVersions: envResponses}, nil
 }
 
-func (s *EnvServices) AddEnv(ctx context.Context, requestBody config.AddEnvRequest) error {
+func (s *EnvServices) AddEnv(ctx context.Context, requestBody config.AddEnvRequest) (int32, error) {
 
 	user, err := s.q.GetUserByID(ctx, requestBody.UserId)
 	if err != nil {
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: requestBody.UserId.String(), ActorEmail: "unknown", ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user not found")})
 		if dberrors.IsNoRows(err) {
-			return errors.NotFound("User", "")
+			return 0, errors.NotFound("User", "")
 		}
-		return errors.Internal(err)
+		return 0, errors.Internal(err)
 	}
 
 	_, err = s.q.GetUserProjectRole(ctx, database.GetUserProjectRoleParams{
@@ -160,17 +161,38 @@ func (s *EnvServices) AddEnv(ctx context.Context, requestBody config.AddEnvReque
 	if err != nil {
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: requestBody.UserId.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("user doesn't have permission to store env")})
 		if dberrors.IsNoRows(err) {
-			return errors.Forbidden("You don't have permission to push to this environment", "")
+			return 0, errors.Forbidden("You don't have permission to push to this environment", "")
 		}
-		return errors.Internal(err)
+		return 0, errors.Internal(err)
 	}
 
 	metadata, err := json.Marshal(requestBody.Metadata)
 	if err != nil {
-		return errors.InternalMessage("Failed to serialize env metadata", err)
+		return 0, errors.InternalMessage("Failed to serialize env metadata", err)
 	}
 
-	_, err = s.q.AddEnv(ctx, database.AddEnvParams{
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, errors.InternalMessage("Unable to begin env transaction", err)
+	}
+	defer tx.Rollback()
+
+	txQ := s.q.WithTx(tx)
+
+	locked, err := txQ.LockPRKVersion(ctx, database.LockPRKVersionParams{
+		ID:         requestBody.ProjectId,
+		PrkVersion: requestBody.PRKVersion,
+	})
+	if err != nil {
+		return 0, errors.Internal(err)
+	}
+	if locked == 0 {
+		tx.Rollback()
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: requestBody.UserId.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("project key was rotated during push")})
+		return 0, errors.Conflict("The project key was rotated during this push", "Run the command again")
+	}
+
+	env, err := txQ.AddEnv(ctx, database.AddEnvParams{
 		ID:                uuid.New(),
 		ProjectID:         requestBody.ProjectId,
 		EnvName:           requestBody.EnvName,
@@ -183,81 +205,34 @@ func (s *EnvServices) AddEnv(ctx context.Context, requestBody config.AddEnvReque
 		Metadata:          metadata,
 	})
 	if err != nil {
+		tx.Rollback()
 		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: requestBody.UserId.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
-		if dberrors.IsUniqueViolation(err) {
-			return errors.Conflict("Environment with this version already exists", "")
-		}
-		return errors.Internal(err)
+		return 0, errors.Internal(err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return 0, errors.InternalMessage("Unable to commit env transaction", err)
 	}
 
 	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: requestBody.UserId.String(), ActorEmail: user.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess, Metadata: metadata})
 
-	return nil
+	return env.Version, nil
 }
 
-func (s *EnvServices) UpdateEnv(ctx context.Context, requestBody config.UpdateEnvRequest) error {
-	user, err := s.q.GetUserByEmail(ctx, requestBody.Email)
-	if err != nil {
-		if dberrors.IsNoRows(err) {
-			return errors.NotFound("User", "Check the email address")
-		}
-		return errors.Internal(err)
-	}
-
-	_, err = s.q.GetUserProjectRole(ctx, database.GetUserProjectRoleParams{
-		UserID:    user.ID,
-		ProjectID: requestBody.ProjectId,
-		IsRevoked: false,
-	})
-	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("permission denied")})
-		if dberrors.IsNoRows(err) {
-			return errors.Forbidden("You don't have permission to update this environment", "")
-		}
-		return errors.Internal(err)
-	}
-
-	metadata, err := json.Marshal(requestBody.Metadata)
-	if err != nil {
-		return errors.InternalMessage("Failed to serialize env metadata", err)
-	}
-
-	_, err = s.q.AddEnv(ctx, database.AddEnvParams{
-		ID:                uuid.New(),
-		ProjectID:         requestBody.ProjectId,
-		EnvName:           requestBody.EnvName,
-		Ciphertext:        requestBody.CipherText,
-		Nonce:             requestBody.Nonce,
-		WrappedDek:        requestBody.WrappedDEK,
-		DekNonce:          requestBody.DekNonce,
-		EncryptionVersion: requestBody.EncryptionVersion,
-		CreatedBy:         user.ID,
-		Metadata:          metadata,
-	})
-	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr(err.Error())})
-		return errors.Internal(err)
-	}
-
-	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPush, ActorType: config.ActorTypeUser, ActorID: user.ID.String(), ActorEmail: requestBody.Email, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess, Metadata: metadata})
-
-	return nil
-}
-
-func (s *EnvServices) GetEnvForCI(ctx context.Context, requestBody config.GetEnvForCIRequest) (*config.GetEnvForCIResponse, error) {
+func (s *EnvServices) GetEnvForCI(ctx context.Context, requestBody config.GetEnvForCIRequest, session *database.Session) (*config.GetEnvForCIResponse, error) {
 	env, err := s.q.GetLatestEnv(ctx, database.GetLatestEnvParams{
 		ProjectID: requestBody.ProjectId,
 		EnvName:   requestBody.EnvName,
 	})
 	if err != nil {
-		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeService, ActorID: "ci_session", ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("env not found")})
+		s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeService, ActorID: session.ServiceRoleID.UUID.String(), ActorEmail: session.GithubRepo.String, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusFailure, ErrMsg: helpers.Ptr("env not found")})
 		if dberrors.IsNoRows(err) {
 			return nil, errors.NotFound("Environment", "Check the environment name")
 		}
 		return nil, errors.Internal(err)
 	}
 
-	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeService, ActorID: "ci_session", ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess})
+	s.audit.Log(ctx, AuditEntry{Action: config.ActionEnvPull, ActorType: config.ActorTypeService, ActorID: session.ServiceRoleID.UUID.String(), ActorEmail: session.GithubRepo.String, ProjectID: &requestBody.ProjectId, Environment: &requestBody.EnvName, Status: config.StatusSuccess})
 
 	return &config.GetEnvForCIResponse{
 		CipherText:        env.Ciphertext,

@@ -19,7 +19,7 @@ type ServiceRole struct {
 
 // ServiceRoleListRequest POST /service_role/list
 type ServiceRoleListRequest struct {
-	CreatedBy uuid.UUID `json:"created_by"`
+	CreatedBy uuid.UUID `json:"-"`
 }
 type ServiceRoleListResponse struct {
 	ServiceRoles []ServiceRole `json:"services"`
@@ -32,7 +32,7 @@ type ServiceRoleCreateRequest struct {
 	ServiceRolePublicKey []byte `json:"service_role_public_key"`
 
 	RepoPrincipal string    `json:"repo_principal"`
-	CreatedBy     uuid.UUID `json:"created_by"`
+	CreatedBy     uuid.UUID `json:"-"`
 }
 type ServiceRoleCreateResponse struct {
 	Message     string      `json:"message"`
@@ -51,7 +51,7 @@ type ServiceRoleGetResponse struct {
 // ServiceRoleDeleteRequest POST /service_role/delete
 type ServiceRoleDeleteRequest struct {
 	ServiceRoleId uuid.UUID `json:"service_role_id"`
-	CreatedBy     uuid.UUID `json:"created_by"`
+	CreatedBy     uuid.UUID `json:"-"`
 }
 type ServiceRoleDeleteResponse struct {
 	Message string `json:"message"`
@@ -59,7 +59,8 @@ type ServiceRoleDeleteResponse struct {
 
 // ServiceRolePermsRequest POST /service_role/perms
 type ServiceRolePermsRequest struct {
-	RepoPrincipal string `json:"repo_principal"`
+	RepoPrincipal string    `json:"repo_principal"`
+	UserID        uuid.UUID `json:"-"`
 }
 type ServiceRolePermsResponse struct {
 	ProjectID   uuid.UUID `json:"project_id"`
@@ -78,7 +79,7 @@ type ServiceRoleDelegateRequest struct {
 	WrapNonce          []byte `json:"wrap_nonce"`
 	EphemeralPublicKey []byte `json:"ephemeral_public_key"`
 
-	DelegatedBy uuid.UUID `json:"delegated_by"`
+	DelegatedBy uuid.UUID `json:"-"`
 }
 type ServiceRoleDelegateResponse struct {
 	Message string `json:"message"`

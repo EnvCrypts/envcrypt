@@ -7,6 +7,7 @@ import (
 	"github.com/vijayvenkatj/envcrypt/internal/config"
 	"github.com/vijayvenkatj/envcrypt/internal/errors"
 	"github.com/vijayvenkatj/envcrypt/internal/helpers"
+	"github.com/vijayvenkatj/envcrypt/internal/helpers/reqcontext"
 )
 
 func (handler *Handler) ListServiceRoles(w http.ResponseWriter, r *http.Request) error {
@@ -16,6 +17,7 @@ func (handler *Handler) ListServiceRoles(w http.ResponseWriter, r *http.Request)
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.CreatedBy = reqcontext.GetUserID(r.Context())
 
 	responseBody, err := handler.Services.ServiceRoles.List(r.Context(), requestBody)
 	if err != nil {
@@ -49,6 +51,7 @@ func (handler *Handler) CreateServiceRole(w http.ResponseWriter, r *http.Request
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.CreatedBy = reqcontext.GetUserID(r.Context())
 
 	responseBody, err := handler.Services.ServiceRoles.Create(r.Context(), requestBody)
 	if err != nil {
@@ -65,6 +68,7 @@ func (handler *Handler) DeleteServiceRole(w http.ResponseWriter, r *http.Request
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.CreatedBy = reqcontext.GetUserID(r.Context())
 
 	if err := handler.Services.ServiceRoles.Delete(r.Context(), requestBody); err != nil {
 		return err
@@ -83,6 +87,7 @@ func (handler *Handler) DelegateAccess(w http.ResponseWriter, r *http.Request) e
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.DelegatedBy = reqcontext.GetUserID(r.Context())
 
 	if err := handler.Services.ServiceRoles.DelegateAccess(r.Context(), requestBody); err != nil {
 		return err
@@ -117,6 +122,7 @@ func (handler *Handler) GetPerms(w http.ResponseWriter, r *http.Request) error {
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserID = reqcontext.GetUserID(r.Context())
 
 	responseBody, err := handler.Services.ServiceRoles.GetPerms(r.Context(), requestBody)
 	if err != nil {

@@ -61,86 +61,114 @@ func (s *SessionService) Create(ctx context.Context, repoPrincipal string) (*uui
 	return &session.ID, &projectDelegation.ProjectID, nil
 }
 
-func (s *SessionService) Refresh(ctx context.Context, userID uuid.UUID) (*uuid.UUID, *uuid.UUID, error) {
-
-	var accessToken, refreshToken uuid.UUID
+func (s *SessionService) Login(ctx context.Context, userID uuid.UUID) (*uuid.UUID, *uuid.UUID, error) {
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errors.InternalMessage("Unable to begin login transaction", err)
 	}
 	defer tx.Rollback()
 
 	txQ := s.q.WithTx(tx)
 
-	refreshTokenDB, err := txQ.RefreshToken(ctx, userID)
-	if err != nil {
-		if dberrors.IsNoRows(err) {
-			refreshTokenDB, err := txQ.CreateRefreshToken(ctx, database.CreateRefreshTokenParams{
-				ID:     uuid.New(),
-				UserID: userID,
-			})
-			if err != nil {
-				if dberrors.IsUniqueViolation(err) {
-					return nil, nil, errors.Conflict(fmt.Sprintf("Refresh token for user %s already exists", userID), "")
-				}
-				return nil, nil, errors.Internal(err)
-			}
-			refreshToken = refreshTokenDB.ID
-		} else {
-			return nil, nil, errors.Internal(err)
-		}
+	if err = txQ.DeleteExpiredSessions(ctx); err != nil {
+		return nil, nil, errors.Internal(err)
 	}
-	refreshToken = refreshTokenDB.ID
+	if err = txQ.DeleteExpiredRefreshTokens(ctx); err != nil {
+		return nil, nil, errors.Internal(err)
+	}
 
-	accessTokenDB, err := txQ.CreateUserSession(ctx, database.CreateUserSessionParams{
+	refreshToken, err := txQ.CreateRefreshToken(ctx, database.CreateRefreshTokenParams{
+		ID:     uuid.New(),
+		UserID: userID,
+	})
+	if err != nil {
+		return nil, nil, errors.Internal(err)
+	}
+
+	accessToken, err := txQ.CreateUserSession(ctx, database.CreateUserSessionParams{
 		ID:     uuid.New(),
 		UserID: uuid.NullUUID{UUID: userID, Valid: true},
 	})
 	if err != nil {
-		if dberrors.IsUniqueViolation(err) {
-			return nil, nil, errors.Conflict(fmt.Sprintf("User session for %s already exists", userID), "")
-		}
 		return nil, nil, errors.Internal(err)
 	}
-	accessToken = accessTokenDB.ID
 
 	if err = tx.Commit(); err != nil {
-		return nil, nil, errors.InternalMessage("Unable to commit refresh transaction", err)
+		return nil, nil, errors.InternalMessage("Unable to commit login transaction", err)
 	}
 
-	return &accessToken, &refreshToken, nil
+	return &accessToken.ID, &refreshToken.ID, nil
 }
 
-func (s *SessionService) GetProjectKeys(ctx context.Context, requestBody config.ServiceRollProjectKeyRequest) (*config.ServiceRollProjectKeyResponse, error) {
+func (s *SessionService) Refresh(ctx context.Context, userID, refreshToken uuid.UUID) (*uuid.UUID, error) {
 
-	session, err := s.q.GetSession(ctx, requestBody.SessionID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.InternalMessage("Unable to begin refresh transaction", err)
+	}
+	defer tx.Rollback()
+
+	txQ := s.q.WithTx(tx)
+
+	locked, err := txQ.LockRefreshToken(ctx, database.LockRefreshTokenParams{
+		ID:     refreshToken,
+		UserID: userID,
+	})
+	if err != nil {
+		return nil, errors.Internal(err)
+	}
+	if locked == 0 {
+		return nil, errors.Unauthorized("REFRESH_TOKEN_INVALID", "Your login has expired", "Log in again, and update the envcrypt CLI if this keeps happening")
+	}
+
+	accessToken, err := txQ.CreateUserSession(ctx, database.CreateUserSessionParams{
+		ID:     uuid.New(),
+		UserID: uuid.NullUUID{UUID: userID, Valid: true},
+	})
+	if err != nil {
+		return nil, errors.Internal(err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, errors.InternalMessage("Unable to commit refresh transaction", err)
+	}
+
+	return &accessToken.ID, nil
+}
+
+func (s *SessionService) GetCISession(ctx context.Context, sessionID, projectID uuid.UUID, env string) (*database.Session, error) {
+
+	session, err := s.q.GetSession(ctx, sessionID)
 	if err != nil {
 		if dberrors.IsNoRows(err) {
-			return nil, errors.Unauthorized("SESSION_EXPIRED", fmt.Sprintf("Session %s is invalid or expired", requestBody.SessionID), "Please log in again")
+			return nil, errors.Unauthorized("SESSION_EXPIRED", "CI session is invalid or expired", "Run 'envcrypt ci login' again with an up-to-date CLI")
 		}
 		return nil, errors.Internal(err)
 	}
 
-	var sessionProjectID, sessionServiceRoleID uuid.UUID
-	var sessionEnv string
-
-	if session.ProjectID.Valid && session.ServiceRoleID.Valid && session.Env.Valid {
-		sessionProjectID = session.ProjectID.UUID
-		sessionServiceRoleID = session.ServiceRoleID.UUID
-		sessionEnv = session.Env.String
-	} else {
-		return nil, errors.Unauthorized("SESSION_INVALID", fmt.Sprintf("Session %s has incomplete data", requestBody.SessionID), "")
+	if !session.ProjectID.Valid || !session.ServiceRoleID.Valid || !session.Env.Valid {
+		return nil, errors.Unauthorized("SESSION_INVALID", "This is not a CI session", "")
 	}
 
-	if (sessionProjectID != requestBody.ProjectID) || (sessionEnv != requestBody.Env) {
-		return nil, errors.Forbidden("Project ID and environment do not match session", "")
+	if (session.ProjectID.UUID != projectID) || (session.Env.String != env) {
+		return nil, errors.Forbidden("Project ID and environment do not match session", "Use the environment this service role was granted")
+	}
+
+	return &session, nil
+}
+
+func (s *SessionService) GetProjectKeys(ctx context.Context, requestBody config.ServiceRollProjectKeyRequest) (*config.ServiceRollProjectKeyResponse, error) {
+
+	session, err := s.GetCISession(ctx, requestBody.SessionID, requestBody.ProjectID, requestBody.Env)
+	if err != nil {
+		return nil, err
 	}
 
 	projectKeys, err := s.q.GetDelegatedKeys(ctx, database.GetDelegatedKeysParams{
-		ProjectID:     sessionProjectID,
-		Env:           sessionEnv,
-		ServiceRoleID: sessionServiceRoleID,
+		ProjectID:     session.ProjectID.UUID,
+		Env:           session.Env.String,
+		ServiceRoleID: session.ServiceRoleID.UUID,
 	})
 	if err != nil {
 		if dberrors.IsNoRows(err) {
@@ -150,21 +178,25 @@ func (s *SessionService) GetProjectKeys(ctx context.Context, requestBody config.
 	}
 
 	return &config.ServiceRollProjectKeyResponse{
-		ProjectId:          sessionProjectID,
+		ProjectId:          session.ProjectID.UUID,
 		WrappedPRK:         projectKeys.WrappedPrk,
 		WrapNonce:          projectKeys.WrapNonce,
 		EphemeralPublicKey: projectKeys.WrapEphemeralPub,
 	}, nil
 }
 
-func (s *SessionService) GetSession(ctx context.Context, sessionID uuid.UUID) error {
-	_, err := s.q.GetSession(ctx, sessionID)
+func (s *SessionService) GetSessionUser(ctx context.Context, sessionID uuid.UUID) (uuid.UUID, error) {
+	session, err := s.q.GetSession(ctx, sessionID)
 	if err != nil {
 		if dberrors.IsNoRows(err) {
-			return errors.Unauthorized("SESSION_EXPIRED", fmt.Sprintf("Session %s is invalid or expired", sessionID), "Please log in again")
+			return uuid.Nil, errors.Unauthorized("SESSION_EXPIRED", "Session is invalid or expired", "Please log in again")
 		}
-		return errors.Internal(err)
+		return uuid.Nil, errors.Internal(err)
 	}
 
-	return nil
+	if !session.UserID.Valid {
+		return uuid.Nil, errors.Forbidden("CI sessions can't access this resource", "")
+	}
+
+	return session.UserID.UUID, nil
 }

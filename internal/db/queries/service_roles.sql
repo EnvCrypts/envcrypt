@@ -51,18 +51,17 @@ VALUES (
            $6,  -- wrap_ephemeral_pub (admin_eph_pub)
            $7   -- delegated_by (admin user id)
        )
+ON CONFLICT (service_role_id, project_id, env) DO UPDATE
+SET wrapped_prk = excluded.wrapped_prk,
+    wrap_nonce = excluded.wrap_nonce,
+    wrap_ephemeral_pub = excluded.wrap_ephemeral_pub,
+    delegated_by = excluded.delegated_by
 RETURNING
 service_role_id,
 project_id,
 env,
 created_at;
 
-
--- name: HasAccess :one
-SELECT service_role_id FROM service_delegations
-WHERE service_role_id = $1
-  AND project_id = $2
-  AND env = $3;
 
 -- name: GetDelegatedKeys :one
 SELECT * FROM service_delegations WHERE service_role_id = $1 AND project_id = $2 AND env = $3;
@@ -78,4 +77,16 @@ FROM service_delegations d
          JOIN projects p
               ON d.project_id = p.id
 WHERE d.service_role_id = $1
+ORDER BY d.created_at
     LIMIT 1;
+
+-- name: GetProjectServiceRoles :many
+SELECT DISTINCT sr.id, sr.service_role_public_key
+FROM service_delegations d
+         JOIN service_roles sr ON sr.id = d.service_role_id
+WHERE d.project_id = $1;
+
+-- name: UpdateDelegatedPRK :exec
+UPDATE service_delegations
+SET wrapped_prk = $3, wrap_nonce = $4, wrap_ephemeral_pub = $5
+WHERE project_id = $1 AND service_role_id = $2;

@@ -23,11 +23,11 @@ INSERT INTO audit_logs (
 SELECT *
 FROM audit_logs
 WHERE project_id = $1
-  AND (sqlc.narg('actor_email') IS NULL OR actor_email = sqlc.narg('actor_email'))
-  AND (sqlc.narg('action') IS NULL OR action = sqlc.narg('action'))
-  AND (sqlc.narg('status') IS NULL OR status = sqlc.narg('status'))
-  AND (sqlc.narg('from_time') IS NULL OR timestamp >= sqlc.narg('from_time'))
-  AND (sqlc.narg('to_time') IS NULL OR timestamp <= sqlc.narg('to_time'))
+  AND (actor_email = sqlc.narg('actor_email') OR sqlc.narg('actor_email') IS NULL)
+  AND (action = sqlc.narg('action') OR sqlc.narg('action') IS NULL)
+  AND (status = sqlc.narg('status') OR sqlc.narg('status') IS NULL)
+  AND (timestamp >= sqlc.narg('from_time') OR sqlc.narg('from_time') IS NULL)
+  AND (timestamp <= sqlc.narg('to_time') OR sqlc.narg('to_time') IS NULL)
 ORDER BY timestamp DESC
 LIMIT sqlc.arg('limit_val') OFFSET sqlc.arg('offset_val');
 
@@ -35,8 +35,8 @@ LIMIT sqlc.arg('limit_val') OFFSET sqlc.arg('offset_val');
 SELECT COUNT(*)
 FROM audit_logs
 WHERE project_id = $1
-  AND (sqlc.narg('actor_email') IS NULL OR actor_email = sqlc.narg('actor_email'))
-  AND (sqlc.narg('action') IS NULL OR action = sqlc.narg('action'))
-  AND (sqlc.narg('status') IS NULL OR status = sqlc.narg('status'))
-  AND (sqlc.narg('from_time') IS NULL OR timestamp >= sqlc.narg('from_time'))
-  AND (sqlc.narg('to_time') IS NULL OR timestamp <= sqlc.narg('to_time'));
+  AND (actor_email = sqlc.narg('actor_email') OR sqlc.narg('actor_email') IS NULL)
+  AND (action = sqlc.narg('action') OR sqlc.narg('action') IS NULL)
+  AND (status = sqlc.narg('status') OR sqlc.narg('status') IS NULL)
+  AND (timestamp >= sqlc.narg('from_time') OR sqlc.narg('from_time') IS NULL)
+  AND (timestamp <= sqlc.narg('to_time') OR sqlc.narg('to_time') IS NULL);

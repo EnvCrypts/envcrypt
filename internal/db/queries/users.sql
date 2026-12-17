@@ -1,6 +1,3 @@
--- name: GetUsers :many
-SELECT * FROM users;
-
 -- name: CreateUser :one
 INSERT INTO users (
     id,
@@ -35,5 +32,5 @@ SET password_hash = $2,
     encrypted_user_private_key = $5,
     private_key_nonce = $6,
     private_key_salt = $7
-WHERE email = $1
+WHERE id = $1
 RETURNING *;

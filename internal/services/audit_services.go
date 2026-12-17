@@ -59,7 +59,7 @@ func (s *AuditService) Log(ctx context.Context, e AuditEntry) {
 
 	auditLog := buildAuditLog(e, reqID, ip, ua)
 
-	if err := s.create(ctx, auditLog); err != nil {
+	if err := s.create(context.WithoutCancel(ctx), auditLog); err != nil {
 		log.Printf("failed to write audit log: %v", err)
 	}
 }
@@ -150,30 +150,10 @@ func (s *AuditService) GetProjectAuditLogs(
 	req config.ProjectAuditRequest,
 ) (config.ProjectAuditResponse, error) {
 
-	sessionID, ok := ctx.Value("session_id").(uuid.UUID)
-	if !ok {
-		return config.ProjectAuditResponse{}, errors.Unauthorized("SESSION_MISSING", "User not authenticated", "")
-	}
-
-	session, err := s.q.GetSession(ctx, sessionID)
-	if err != nil {
-		if dberrors.IsNoRows(err) {
-			return config.ProjectAuditResponse{}, errors.Unauthorized("SESSION_EXPIRED", "Session is invalid or expired", "Please log in again")
-		}
-		return config.ProjectAuditResponse{}, err
-	}
-
-	var userID uuid.UUID
-	if session.UserID.Valid {
-		userID = session.UserID.UUID
-	} else {
-		return config.ProjectAuditResponse{}, errors.Unauthorized("USER_NOT_FOUND", "No user associated with session", "")
-	}
-
 	// Validate project membership
-	_, err = s.q.GetUserProjectRole(ctx, database.GetUserProjectRoleParams{
+	_, err := s.q.GetUserProjectRole(ctx, database.GetUserProjectRoleParams{
 		ProjectID: req.ProjectID,
-		UserID:    userID,
+		UserID:    reqcontext.GetUserID(ctx),
 		IsRevoked: false,
 	})
 	if err != nil {
@@ -208,11 +188,11 @@ func (s *AuditService) GetProjectAuditLogs(
 	}
 	var fromTime sql.NullTime
 	if req.From != nil {
-		fromTime = sql.NullTime{Time: *req.From, Valid: true}
+		fromTime = sql.NullTime{Time: req.From.UTC(), Valid: true}
 	}
 	var toTime sql.NullTime
 	if req.To != nil {
-		toTime = sql.NullTime{Time: *req.To, Valid: true}
+		toTime = sql.NullTime{Time: req.To.UTC(), Valid: true}
 	}
 
 	projectIDNull := uuid.NullUUID{UUID: req.ProjectID, Valid: true}

@@ -7,6 +7,7 @@ import (
 	"github.com/vijayvenkatj/envcrypt/internal/config"
 	"github.com/vijayvenkatj/envcrypt/internal/errors"
 	"github.com/vijayvenkatj/envcrypt/internal/helpers"
+	"github.com/vijayvenkatj/envcrypt/internal/helpers/reqcontext"
 )
 
 func (h *Handler) SnapshotExport(w http.ResponseWriter, r *http.Request) error {
@@ -16,6 +17,7 @@ func (h *Handler) SnapshotExport(w http.ResponseWriter, r *http.Request) error {
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	req.UserID = reqcontext.GetUserID(r.Context())
 
 	if req.ProjectName == "" {
 		return errors.Validation(map[string]string{
@@ -39,6 +41,7 @@ func (h *Handler) SnapshotImport(w http.ResponseWriter, r *http.Request) error {
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	req.UserID = reqcontext.GetUserID(r.Context())
 
 	validationErrors := make(map[string]string)
 	if req.NewProjectName == "" {

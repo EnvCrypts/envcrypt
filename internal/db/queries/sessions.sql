@@ -25,10 +25,10 @@ SELECT * FROM sessions
 WHERE id = $1 AND expires_at > CURRENT_TIMESTAMP;
 
 
--- name: RefreshToken :one
-SELECT id, created_at, expires_at
-FROM refresh_tokens
-WHERE user_id = $1 AND expires_at > CURRENT_TIMESTAMP;
+-- name: LockRefreshToken :execrows
+UPDATE refresh_tokens
+SET expires_at = expires_at
+WHERE id = $1 AND user_id = $2 AND expires_at > CURRENT_TIMESTAMP;
 
 -- name: CreateRefreshToken :one
 INSERT INTO refresh_tokens (id, user_id)
@@ -43,3 +43,11 @@ WHERE user_id = $1;
 DELETE FROM sessions
 WHERE identity_type = 'user'
   AND user_id = $1;
+
+-- name: DeleteExpiredSessions :exec
+DELETE FROM sessions
+WHERE expires_at <= CURRENT_TIMESTAMP;
+
+-- name: DeleteExpiredRefreshTokens :exec
+DELETE FROM refresh_tokens
+WHERE expires_at <= CURRENT_TIMESTAMP;
