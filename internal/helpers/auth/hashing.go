@@ -4,9 +4,12 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"runtime"
 
 	"golang.org/x/crypto/argon2"
 )
+
+var hashSlots = make(chan struct{}, runtime.NumCPU())
 
 type Argon2idParams struct {
 	Time        uint32 `json:"time"`
@@ -20,6 +23,13 @@ type PasswordHash struct {
 	Argon2idParam Argon2idParams
 }
 
+func idKey(password, salt []byte, time, memory uint32, parallelism uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+
+	return argon2.IDKey(password, salt, time, memory, parallelism, keyLen)
+}
+
 func HashPassword(password string) (*PasswordHash, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
@@ -31,7 +41,7 @@ func HashPassword(password string) (*PasswordHash, error) {
 	parallelism := uint8(1)
 	keyLen := uint32(32)
 
-	hash := argon2.IDKey(
+	hash := idKey(
 		[]byte(password),
 		salt,
 		time,
@@ -57,7 +67,7 @@ func VerifyPassword(password string, stored *PasswordHash) bool {
 	salt := stored.Salt
 	expectedHash, _ := base64.RawStdEncoding.DecodeString(stored.Hash)
 
-	hash := argon2.IDKey(
+	hash := idKey(
 		[]byte(password),
 		salt,
 		stored.Argon2idParam.Time,

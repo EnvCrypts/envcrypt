@@ -9,6 +9,7 @@ import (
 	"github.com/vijayvenkatj/envcrypt/internal/config"
 	"github.com/vijayvenkatj/envcrypt/internal/errors"
 	"github.com/vijayvenkatj/envcrypt/internal/helpers"
+	"github.com/vijayvenkatj/envcrypt/internal/helpers/reqcontext"
 )
 
 func (handler *Handler) CreateProject(w http.ResponseWriter, r *http.Request) error {
@@ -19,6 +20,11 @@ func (handler *Handler) CreateProject(w http.ResponseWriter, r *http.Request) er
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserId = reqcontext.GetUserID(r.Context())
+
+	if requestBody.Name == "" {
+		return errors.Validation(map[string]string{"name": "name is required"})
+	}
 
 	if err := handler.Services.Projects.CreateProject(r.Context(), requestBody); err != nil {
 		return err
@@ -38,6 +44,7 @@ func (handler *Handler) ListProjects(w http.ResponseWriter, r *http.Request) err
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserId = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Projects.ListProjects(r.Context(), requestBody)
 	if err != nil {
@@ -56,6 +63,7 @@ func (handler *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) er
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserId = reqcontext.GetUserID(r.Context())
 
 	if err := handler.Services.Projects.DeleteProject(r.Context(), requestBody); err != nil {
 		return err
@@ -76,6 +84,7 @@ func (handler *Handler) AddUserToProject(w http.ResponseWriter, r *http.Request)
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.AdminId = reqcontext.GetUserID(r.Context())
 
 	if err := handler.Services.Projects.AddUserToProject(r.Context(), requestBody); err != nil {
 		return err
@@ -96,6 +105,7 @@ func (handler *Handler) SetUserAccess(w http.ResponseWriter, r *http.Request) er
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.AdminId = reqcontext.GetUserID(r.Context())
 
 	if err := handler.Services.Projects.SetUserAccess(r.Context(), requestBody); err != nil {
 		return err
@@ -116,6 +126,7 @@ func (handler *Handler) GetUserProjectKeys(w http.ResponseWriter, r *http.Reques
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserId = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Projects.GetUserProject(r.Context(), requestBody)
 	if err != nil {
@@ -134,6 +145,7 @@ func (handler *Handler) GetMemberProject(w http.ResponseWriter, r *http.Request)
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserId = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Projects.GetMemberProject(r.Context(), requestBody)
 	if err != nil {
@@ -151,6 +163,7 @@ func (handler *Handler) RotateInit(w http.ResponseWriter, r *http.Request) error
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserID = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Projects.RotateInit(r.Context(), requestBody)
 	if err != nil {
@@ -168,6 +181,7 @@ func (handler *Handler) RotateCommit(w http.ResponseWriter, r *http.Request) err
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserID = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Projects.RotateCommit(r.Context(), requestBody)
 	if err != nil {

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"log"
 
 	"github.com/vijayvenkatj/envcrypt/internal/services"
 )
@@ -13,16 +12,8 @@ type Handler struct {
 }
 
 func NewHandler(services *services.Services) *Handler {
-	verifier, err := NewGithubOIDCVerifier(
-		context.Background(),
-		"envcrypts/envcrypt",
-	)
-	if err != nil {
-		log.Fatal(err)
-	}
-
 	return &Handler{
 		Services: services,
-		OIDC:     verifier,
+		OIDC:     NewGithubOIDCVerifier(context.Background(), "envcrypts/envcrypt"),
 	}
 }

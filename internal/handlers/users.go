@@ -3,21 +3,13 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"net/mail"
 
 	"github.com/vijayvenkatj/envcrypt/internal/config"
 	"github.com/vijayvenkatj/envcrypt/internal/errors"
 	"github.com/vijayvenkatj/envcrypt/internal/helpers"
+	"github.com/vijayvenkatj/envcrypt/internal/helpers/reqcontext"
 )
-
-func (handler *Handler) GetUsers(w http.ResponseWriter, r *http.Request) error {
-	users, err := handler.Services.Users.GetAllUsers(r.Context())
-	if err != nil {
-		return err
-	}
-
-	helpers.WriteResponse(w, http.StatusOK, users)
-	return nil
-}
 
 func (handler *Handler) CreateUser(w http.ResponseWriter, r *http.Request) error {
 	var requestBody config.CreateRequestBody
@@ -27,12 +19,26 @@ func (handler *Handler) CreateUser(w http.ResponseWriter, r *http.Request) error
 	}
 	defer r.Body.Close()
 
+	validationErrors := make(map[string]string)
+	if addr, err := mail.ParseAddress(requestBody.Email); err != nil || addr.Address != requestBody.Email {
+		validationErrors["email"] = "a valid email is required"
+	}
+	if requestBody.Password == "" {
+		validationErrors["password"] = "password is required"
+	}
+	if len(requestBody.PublicKey) != 32 {
+		validationErrors["public_key"] = "a 32 byte X25519 public key is required"
+	}
+	if len(validationErrors) > 0 {
+		return errors.Validation(validationErrors)
+	}
+
 	user, err := handler.Services.Users.Create(r.Context(), requestBody)
 	if err != nil {
 		return err
 	}
 
-	accessToken, refreshToken, err := handler.Services.SessionService.Refresh(r.Context(), user.Id)
+	accessToken, refreshToken, err := handler.Services.SessionService.Login(r.Context(), user.Id)
 	if err != nil {
 		return err
 	}
@@ -63,7 +69,7 @@ func (handler *Handler) LoginUser(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 
-	accessToken, refreshToken, err := handler.Services.SessionService.Refresh(r.Context(), user.Id)
+	accessToken, refreshToken, err := handler.Services.SessionService.Login(r.Context(), user.Id)
 	if err != nil {
 		return err
 	}
@@ -111,7 +117,7 @@ func (handler *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer r.Body.Close()
 
-	accessToken, refreshToken, err := handler.Services.SessionService.Refresh(r.Context(), requestBody.UserID)
+	accessToken, err := handler.Services.SessionService.Refresh(r.Context(), requestBody.UserID, requestBody.RefreshToken)
 	if err != nil {
 		return err
 	}
@@ -120,7 +126,7 @@ func (handler *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 		Message: "Refresh successful",
 		Session: config.SessionBody{
 			AccessToken:  *accessToken,
-			RefreshToken: *refreshToken,
+			RefreshToken: requestBody.RefreshToken,
 			ExpiresIn:    600,
 		},
 	}
@@ -129,13 +135,7 @@ func (handler *Handler) Refresh(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (handler *Handler) Logout(w http.ResponseWriter, r *http.Request) error {
-	var requestBody config.LogoutRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&requestBody); err != nil {
-		return errors.BadRequest("Invalid request body", "")
-	}
-	defer r.Body.Close()
-
-	if err := handler.Services.Users.Logout(r.Context(), requestBody.UserID); err != nil {
+	if err := handler.Services.Users.Logout(r.Context(), reqcontext.GetUserID(r.Context())); err != nil {
 		return err
 	}
 
@@ -168,6 +168,11 @@ func (handler *Handler) RecoveryComplete(w http.ResponseWriter, r *http.Request)
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	requestBody.UserID = reqcontext.GetUserID(r.Context())
+
+	if requestBody.Password == "" || len(requestBody.EncryptedUserPrivateKey) == 0 {
+		return errors.Validation(map[string]string{"password": "password and encrypted_user_private_key are required"})
+	}
 
 	if err := handler.Services.Users.RecoveryComplete(r.Context(), requestBody); err != nil {
 		return err

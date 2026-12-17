@@ -7,7 +7,6 @@ import (
 	"github.com/google/uuid"
 )
 
-
 // Action types
 const (
 	ActionEnvPull             = "env.pull"
@@ -19,9 +18,14 @@ const (
 	ActionMembershipChange    = "membership.change"
 	ActionProjectCreate       = "project.create"
 	ActionProjectDelete       = "project.delete"
+	ActionProjectAccess       = "project.access"
 	ActionServiceRoleCreate   = "service_role.create"
 	ActionServiceRoleDelete   = "service_role.delete"
 	ActionServiceRoleDelegate = "service_role.delegate"
+	ActionSnapshotExport      = "snapshot.export"
+	ActionSnapshotImport      = "snapshot.import"
+	ActionRecoveryInit        = "recovery.init"
+	ActionRecoveryComplete    = "recovery.complete"
 )
 
 // Actor types
@@ -36,7 +40,6 @@ const (
 	StatusSuccess = "success"
 	StatusFailure = "failure"
 )
-
 
 type AuditLog struct {
 	ID           uuid.UUID       `json:"id"`

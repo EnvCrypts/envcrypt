@@ -40,7 +40,7 @@ type Snapshot struct {
 
 type SnapshotExportRequest struct {
 	ProjectName string    `json:"project_name"`
-	UserID      uuid.UUID `json:"user_id"`
+	UserID      uuid.UUID `json:"-"`
 }
 
 type SnapshotExportResponse struct {
@@ -50,7 +50,7 @@ type SnapshotExportResponse struct {
 
 type SnapshotImportRequest struct {
 	NewProjectName string    `json:"new_project_name"`
-	UserID         uuid.UUID `json:"user_id"`
+	UserID         uuid.UUID `json:"-"`
 	Snapshot       Snapshot  `json:"snapshot"`
 	Checksum       string    `json:"checksum"`
 }

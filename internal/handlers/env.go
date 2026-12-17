@@ -7,6 +7,7 @@ import (
 	"github.com/vijayvenkatj/envcrypt/internal/config"
 	"github.com/vijayvenkatj/envcrypt/internal/errors"
 	"github.com/vijayvenkatj/envcrypt/internal/helpers"
+	"github.com/vijayvenkatj/envcrypt/internal/helpers/reqcontext"
 )
 
 func (handler *Handler) GetEnv(w http.ResponseWriter, r *http.Request) error {
@@ -17,6 +18,7 @@ func (handler *Handler) GetEnv(w http.ResponseWriter, r *http.Request) error {
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	RequestBody.UserId = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Env.GetEnv(r.Context(), RequestBody)
 	if err != nil {
@@ -35,6 +37,7 @@ func (handler *Handler) GetEnvVersions(w http.ResponseWriter, r *http.Request) e
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	RequestBody.UserId = reqcontext.GetUserID(r.Context())
 
 	resp, err := handler.Services.Env.GetEnvVersions(r.Context(), RequestBody)
 	if err != nil {
@@ -52,34 +55,20 @@ func (handler *Handler) AddEnv(w http.ResponseWriter, r *http.Request) error {
 		return errors.BadRequest("Invalid request body", "")
 	}
 	defer r.Body.Close()
+	RequestBody.UserId = reqcontext.GetUserID(r.Context())
 
-	if err := handler.Services.Env.AddEnv(r.Context(), RequestBody); err != nil {
+	if RequestBody.EnvName == "" {
+		return errors.Validation(map[string]string{"env_name": "env_name is required"})
+	}
+
+	version, err := handler.Services.Env.AddEnv(r.Context(), RequestBody)
+	if err != nil {
 		return err
 	}
 
-	helpers.WriteResponse(w, http.StatusCreated, struct {
-		Message string `json:"message"`
-	}{
+	helpers.WriteResponse(w, http.StatusCreated, config.AddEnvResponse{
 		Message: "env added successfully",
-	})
-	return nil
-}
-
-func (handler *Handler) UpdateEnv(w http.ResponseWriter, r *http.Request) error {
-	var RequestBody config.UpdateEnvRequest
-	if err := json.NewDecoder(r.Body).Decode(&RequestBody); err != nil {
-		return errors.BadRequest("Invalid request body", "")
-	}
-	defer r.Body.Close()
-
-	if err := handler.Services.Env.UpdateEnv(r.Context(), RequestBody); err != nil {
-		return err
-	}
-
-	helpers.WriteResponse(w, http.StatusCreated, struct {
-		Message string `json:"message"`
-	}{
-		Message: "env updated successfully",
+		Version: version,
 	})
 	return nil
 }
@@ -92,7 +81,12 @@ func (handler *Handler) GetCIEnv(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer r.Body.Close()
 
-	responseBody, err := handler.Services.Env.GetEnvForCI(r.Context(), requestBody)
+	session, err := handler.Services.SessionService.GetCISession(r.Context(), requestBody.SessionId, requestBody.ProjectId, requestBody.EnvName)
+	if err != nil {
+		return err
+	}
+
+	responseBody, err := handler.Services.Env.GetEnvForCI(r.Context(), requestBody, session)
 	if err != nil {
 		return err
 	}

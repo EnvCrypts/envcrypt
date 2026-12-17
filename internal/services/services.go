@@ -26,6 +26,7 @@ func NewServices(queries *database.Queries, auditService *AuditService, db *sql.
 
 	env := NewEnvService(queries)
 	env.audit = auditService
+	env.db = db
 
 	serviceRoles := NewServiceRoleService(queries)
 	serviceRoles.audit = auditService

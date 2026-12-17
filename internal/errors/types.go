@@ -1,7 +1,6 @@
 package errors
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -40,10 +39,6 @@ func (e *AppError) Unwrap() error {
 	return e.Err
 }
 
-func New(code Code, status int, msg string) *AppError {
-	return &AppError{Status: status, Code: code, Msg: msg}
-}
-
 func Wrap(code Code, status int, msg string, err error) *AppError {
 	return &AppError{Status: status, Code: code, Msg: msg, Err: err}
 }
@@ -68,7 +63,7 @@ func Forbidden(msg, hint string) *AppError {
 }
 
 func NotFound(resource, hint string) *AppError {
-	code := strings.ToUpper(resource) + "_NOT_FOUND"
+	code := strings.ReplaceAll(strings.ToUpper(resource), " ", "_") + "_NOT_FOUND"
 	return &AppError{Status: http.StatusNotFound, Code: Code(code), Msg: fmt.Sprintf("%s not found", resource), Hint: hint}
 }
 
@@ -82,12 +77,4 @@ func Internal(err error) *AppError {
 
 func InternalMessage(msg string, err error) *AppError {
 	return Wrap(CodeInternal, http.StatusInternalServerError, msg, err)
-}
-
-func IsCode(err error, code Code) bool {
-	var appErr *AppError
-	if errors.As(err, &appErr) {
-		return appErr.Code == code
-	}
-	return false
 }

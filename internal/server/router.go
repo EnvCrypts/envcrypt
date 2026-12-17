@@ -16,11 +16,11 @@ func NewRouter(dbQueries *database.Queries, db *sql.DB, debug bool) *http.ServeM
 	service := services.NewServices(dbQueries, auditService, db)
 	handler := handlers.NewHandler(service)
 
-	router.Handle("/users/", http.StripPrefix("/users", UserRouter(handler, debug)))
+	router.Handle("/users/", http.MaxBytesHandler(http.StripPrefix("/users", UserRouter(handler, debug)), maxAuthBodyBytes))
 	router.Handle("/projects/", http.StripPrefix("/projects", ProjectRouter(handler, debug)))
 	router.Handle("/env/", http.StripPrefix("/env", EnvRouter(handler, debug)))
 	router.Handle("/service_role/", http.StripPrefix("/service_role", ServiceRoleRouter(handler, debug)))
-	router.Handle("/oidc/", http.StripPrefix("/oidc", OIDCRouter(handler, debug)))
+	router.Handle("/oidc/", http.MaxBytesHandler(http.StripPrefix("/oidc", OIDCRouter(handler, debug)), maxAuthBodyBytes))
 
 	return router
 }
@@ -31,11 +31,11 @@ func UserRouter(handler *handlers.Handler, debug bool) *http.ServeMux {
 
 	userRouter.HandleFunc("POST /create", WithErrors(debug, handler.CreateUser))
 	userRouter.HandleFunc("POST /login", WithErrors(debug, handler.LoginUser))
-	userRouter.HandleFunc("POST /logout", WithErrors(debug, handler.Logout))
-	userRouter.HandleFunc("POST /search", WithErrors(debug, handler.GetUserPublicKey))
+	userRouter.HandleFunc("POST /logout", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.Logout)))
+	userRouter.HandleFunc("POST /search", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.GetUserPublicKey)))
 	userRouter.HandleFunc("POST /refresh", WithErrors(debug, handler.Refresh))
 	userRouter.HandleFunc("POST /recovery/init", WithErrors(debug, handler.RecoveryInit))
-	userRouter.HandleFunc("POST /recovery/complete", WithErrors(debug, handler.RecoveryComplete))
+	userRouter.HandleFunc("POST /recovery/complete", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.RecoveryComplete)))
 
 	return userRouter
 }
@@ -66,9 +66,9 @@ func EnvRouter(handler *handlers.Handler, debug bool) *http.ServeMux {
 	envRouter.HandleFunc("POST /search", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.GetEnv)))
 	envRouter.HandleFunc("POST /search/all", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.GetEnvVersions)))
 	envRouter.HandleFunc("POST /create", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.AddEnv)))
-	envRouter.HandleFunc("POST /update", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.UpdateEnv)))
+	envRouter.HandleFunc("POST /update", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.AddEnv)))
 
-	envRouter.HandleFunc("POST /ci/search", WithErrors(debug, handler.GetCIEnv))
+	envRouter.Handle("POST /ci/search", http.MaxBytesHandler(WithErrors(debug, handler.GetCIEnv), maxAuthBodyBytes))
 
 	return envRouter
 }
@@ -83,7 +83,7 @@ func ServiceRoleRouter(handler *handlers.Handler, debug bool) *http.ServeMux {
 	serviceRoleRouter.HandleFunc("POST /delegate", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.DelegateAccess)))
 	serviceRoleRouter.HandleFunc("POST /perms", WithErrors(debug, AuthMiddleware(handler.Services.SessionService, handler.GetPerms)))
 
-	serviceRoleRouter.HandleFunc("POST /project-keys", WithErrors(debug, handler.GetProjectKeys))
+	serviceRoleRouter.Handle("POST /project-keys", http.MaxBytesHandler(WithErrors(debug, handler.GetProjectKeys), maxAuthBodyBytes))
 
 	return serviceRoleRouter
 }

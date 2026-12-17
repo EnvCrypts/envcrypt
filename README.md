@@ -8,7 +8,7 @@ The backend service for EnvCrypt, a secure, end-to-end encrypted environment var
 -   **Granular Access Control**: Manages user roles (Admin/Member) and project permissions.
 -   **Service Role Management**: Supports machine identities (CI/CD) with delegated access.
 -   **RESTful API**: Provides endpoints for user management, project coordination, and blob storage.
--   **Database**: Uses PostgreSQL for robust data persistence.
+-   **Database**: Uses PostgreSQL for robust data persistence, or SQLite for a single file setup.
 
 ## Architecture
 
@@ -22,35 +22,55 @@ The server handles:
 
 ### Prerequisites
 
--   Go 1.22+
--   PostgreSQL
+-   Go 1.24+
+-   [sqlc](https://sqlc.dev) and [goose](https://github.com/pressly/goose)
+-   PostgreSQL (optional, SQLite is the local default)
 -   Docker (optional, for containerized deployment)
 
 ### Configuration
 
-The server is configured via environment variables. See `.env.example` (if available) or create a `.env` file with:
+The server is configured via environment variables or a `.env` file. Copy `.env.example` to get started:
 
-```bash
-PORT=8080
-DATABASE_URL=postgres://user:password@localhost:5432/envcrypt?sslmode=disable
-```
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ADDR` | `:8080` | Address to listen on |
+| `ENV` | `production` | Any other value adds internal error details to API responses |
+| `DATABASE_DRIVER` | `postgres` | `postgres` or `sqlite` |
+| `DATABASE_URL` | required | Connection string for the database |
 
 ### Running Locally
 
 ```bash
-# Install dependencies
-go mod download
+cp .env.example .env
+
+# Generate the database package
+sqlc generate
+
+# Run the migrations
+goose up
 
 # Run the server
-go run cmd/envcrypt/main.go
+go run ./cmd
+
+# Run the tests
+go test ./...
 ```
 
 ### Docker Deployment
 
+The image is built from the generated `database` package, so run `sqlc generate` first.
+
 ```bash
-docker build -t envcrypt-server .
-docker run -p 8080:8080 --env-file .env envcrypt-server
+sqlc generate
+
+# SQLite
+docker compose -f docker-compose.sqlite.yaml up --build
+
+# PostgreSQL
+docker compose -f docker-compose.postgres.yaml up --build
 ```
+
+The API is then available on port `8081`. Put it behind a TLS proxy before exposing it.
 
 
 ## Contributing
